@@ -1,0 +1,5 @@
+{
+  "name": "Jarvis",
+  "description": "Agente de voz e automação desktop com interface de chat, status de motores e autonomia operacional.",
+  "requestFramePermissions": []
+}

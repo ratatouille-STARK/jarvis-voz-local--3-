@@ -1,0 +1,1750 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Jarvis</title>
+<meta name="description" content="Agente de voz e automação desktop com interface de chat, status de motores e autonomia operacional." />
+<meta property="og:title" content="Jarvis" />
+<meta property="og:description" content="Agente de voz e automação desktop com interface de chat, status de motores e autonomia operacional." />
+<style>
+  :root {
+    --bg: #212121;
+    --sidebar: #171717;
+    --surface: #2f2f2f;
+    --surface-2: #262626;
+    --border: rgba(255,255,255,0.09);
+    --text: #ececec;
+    --muted: #9b9b9b;
+    --accent: #10a37f;
+    --green: #22c55e;
+    --blue: #3b82f6;
+    --warn-bg: #3b2a10;
+    --warn-border: #8a5a14;
+    --warn-text: #fde68a;
+    --err: #ef4444;
+    --pause: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  .app { display: flex; height: 100vh; width: 100vw; }
+  .sidebar {
+    width: 268px; background: var(--sidebar); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; transition: width 0.18s ease, opacity 0.15s ease;
+    flex-shrink: 0; overflow: hidden;
+  }
+  .sidebar.collapsed { width: 0; border-right: none; opacity: 0; pointer-events: none; }
+  .sb-top { padding: 14px 12px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px; white-space: nowrap; }
+  .dot {
+    width: 9px; height: 9px; border-radius: 999px; background: var(--accent); flex-shrink: 0;
+    box-shadow: 0 0 0 3px rgba(16,163,127,0.18);
+  }
+  .dot.listening, .dot.live { background: var(--green); box-shadow: 0 0 0 3px rgba(34,197,94,0.22); }
+  .dot.speaking { background: var(--blue); box-shadow: 0 0 0 3px rgba(59,130,246,0.26); }
+  .dot.paused, .dot.connecting { background: var(--pause); box-shadow: 0 0 0 3px rgba(245,158,11,0.2); }
+  .dot.error, .dot.auth_error, .dot.rate_limit { background: var(--err); box-shadow: 0 0 0 3px rgba(239,68,68,0.22); }
+  .dot.idle { background: #6b7280; box-shadow: none; }
+  .status-card {
+    margin: 0 12px 8px; padding: 10px 12px; border-radius: 10px;
+    background: #202020; border: 1px solid var(--border); font-size: 12px;
+  }
+  .status-row { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .status-sub { color: var(--muted); font-size: 11px; margin-top: 3px; line-height: 1.35; word-break: break-word; }
+  .sb-label { padding: 8px 14px 4px; font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
+  .history { flex: 1; overflow-y: auto; padding: 0 8px; display: flex; flex-direction: column; gap: 2px; }
+  .hist-item {
+    padding: 8px 10px; border-radius: 8px; font-size: 12.5px; color: #d4d4d4;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hist-item:hover { background: #242424; }
+  .hist-empty { padding: 8px 10px; font-size: 12px; color: #6f6f6f; }
+  .sb-footer { padding: 10px 12px 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+  .sb-btn {
+    width: 100%; border: 1px solid var(--border); background: #232323; color: var(--text);
+    padding: 9px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap;
+  }
+  .sb-btn:hover { background: #2e2e2e; }
+  .sb-btn.danger { color: #fca5a5; border-color: rgba(239,68,68,0.22); background: transparent; }
+  .sb-btn.danger:hover { background: rgba(239,68,68,0.12); }
+
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  .topbar {
+    min-height: 54px; padding: 8px 14px; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap;
+  }
+  .tb-left { display: flex; align-items: center; gap: 10px; }
+  .tb-status-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px;
+    background: var(--surface-2); border: 1px solid var(--border); font-size: 11.5px; color: var(--text);
+    white-space: nowrap;
+  }
+  .icon-btn {
+    width: 34px; height: 34px; border-radius: 8px; border: none; background: transparent;
+    color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .icon-btn:hover { background: var(--surface); color: var(--text); }
+  .tb-title { font-size: 15px; font-weight: 600; color: var(--text); }
+  .tb-hide {
+    border: 1px solid var(--border); background: transparent; color: var(--muted);
+    padding: 6px 11px; border-radius: 8px; font-size: 12px; cursor: pointer; white-space: nowrap;
+  }
+  .tb-hide:hover { background: var(--surface); color: var(--text); }
+  .tb-stop {
+    border: 1px solid rgba(239,68,68,0.55); background: rgba(239,68,68,0.16); color: #fca5a5;
+    padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .tb-stop:hover { background: rgba(239,68,68,0.28); color: #ffffff; }
+  .tb-right { display: flex; align-items: center; gap: 8px; }
+  .tb-tabs {
+    display: flex; align-items: center; gap: 4px; background: #181818; padding: 3px;
+    border-radius: 9px; border: 1px solid var(--border);
+  }
+  .tb-tab {
+    border: none; background: transparent; color: var(--muted); padding: 5px 11px;
+    border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .tb-tab:hover { color: var(--text); }
+  .tb-tab.active { background: var(--surface); color: var(--text); font-weight: 600; }
+  .tb-tab-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tb-tab.active .tb-tab-count { color: #86efac; }
+  .tray-note { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.35; padding: 2px 4px 0; }
+
+  .engines-view {
+    flex: 1; overflow-y: auto; padding: 24px 18px 28px; display: none;
+  }
+  .engines-view.active { display: block; }
+  .engines-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .engines-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding-bottom: 12px; border-bottom: 1px solid var(--border);
+  }
+  .engines-head h2 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text); }
+  .engines-head p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .engines-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+  .engine-card {
+    background: #1b1b1b; border: 1px solid var(--border); border-radius: 12px; padding: 14px 15px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .engine-card.connected { border-color: rgba(34,197,94,0.28); }
+  .engine-card.missing_config { border-color: rgba(245,158,11,0.34); background: #211c14; }
+  .engine-card.warning { border-color: rgba(245,158,11,0.28); }
+  .engine-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .engine-name-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--text); min-width: 0; }
+  .engine-state { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .engine-state.connected { color: #4ade80; }
+  .engine-state.missing_config { color: #fbbf24; }
+  .engine-state.warning { color: #fde68a; }
+  .engine-state.disconnected { color: #9ca3af; }
+  .engine-detail { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .engines-foot {
+    font-size: 12px; color: var(--muted); background: #191919; border: 1px solid var(--border);
+    border-radius: 10px; padding: 11px 14px; line-height: 1.5;
+  }
+  .autonomy-view {
+    flex: 1; overflow-y: auto; padding: 24px 18px 28px; display: none;
+  }
+  .autonomy-view.active { display: block; }
+  .auto-inner { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .auto-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .auto-btn {
+    background: #1e1e1e; color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 11px; font-size: 12px; font-weight: 500; cursor: pointer;
+  }
+  .auto-btn:hover { background: #272727; }
+  .auto-btn.primary { background: #14352c; border-color: rgba(16,163,127,0.45); color: #86efac; }
+  .auto-btn.warn { background: #2a2010; border-color: rgba(245,158,11,0.4); color: #fde68a; }
+  .auto-btn:disabled { opacity: 0.5; cursor: wait; }
+  .auto-toggle {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+    padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+  }
+  .auto-alert {
+    background: #241b10; border: 1px solid rgba(245,158,11,0.4); color: #fde68a;
+    border-radius: 10px; padding: 10px 13px; font-size: 12.5px; line-height: 1.45; display: none;
+  }
+  .auto-alert.visible { display: block; }
+  .auto-msg {
+    font-size: 12px; color: #86efac; background: #12211c; border: 1px solid rgba(34,197,94,0.3);
+    border-radius: 8px; padding: 7px 11px; display: none;
+  }
+  .auto-msg.visible { display: block; }
+  .auto-msg.err { color: #fca5a5; background: #241414; border-color: rgba(239,68,68,0.35); }
+  .auto-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 11px; }
+  .auto-card {
+    background: #1b1b1b; border: 1px solid var(--border); border-radius: 12px; padding: 13px 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .auto-card h3 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .auto-sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+  .auto-kv { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--text); border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 4px; }
+  .auto-kv span:first-child { color: var(--muted); }
+  .auto-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
+  .auto-row {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    font-size: 12px; background: #161616; border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 8px; padding: 7px 10px;
+  }
+  .auto-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .auto-row-title { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .auto-row-ev { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+  .auto-tag { font-size: 10.5px; font-weight: 600; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.02em; }
+  .auto-tag.ok { color: #4ade80; }
+  .auto-tag.warn { color: #fbbf24; }
+  .auto-tag.err { color: #f87171; }
+  .auto-tag.muted { color: #9ca3af; }
+  .auto-stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 7px; }
+  .auto-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .auto-table th, .auto-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .auto-table th { color: var(--muted); font-weight: 500; }
+  .auto-table td { font-variant-numeric: tabular-nums; }
+  .checkup-card {
+    width: 100%; max-width: 660px; background: #171c1b; border: 1px solid rgba(16,163,127,0.35);
+    border-radius: 12px; overflow: hidden; font-size: 12.5px;
+  }
+  .checkup-header {
+    display: flex; align-items: center; justify-content: space-between; padding: 9px 12px;
+    background: #152420; border-bottom: 1px solid rgba(255,255,255,0.08); color: #6ee7b7; font-weight: 600;
+  }
+  .checkup-body { padding: 10px 13px; display: flex; flex-direction: column; gap: 8px; color: #e5e7eb; line-height: 1.45; }
+  .checkup-ok { color: #86efac; }
+  .checkup-warn { color: #fde68a; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.28); border-radius: 8px; padding: 7px 10px; }
+  .checkup-standby { color: #9ca3af; font-size: 12px; }
+
+  .cooldown-bar {
+    display: none; margin: 10px auto 0; max-width: 760px; width: calc(100% - 32px);
+    padding: 9px 14px; border-radius: 10px; background: var(--warn-bg);
+    border: 1px solid var(--warn-border); color: var(--warn-text); font-size: 12.5px;
+    align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .cooldown-bar.visible { display: flex; }
+
+  .confirm-card {
+    display: none; margin: 12px auto 0; max-width: 760px; width: calc(100% - 32px);
+    padding: 14px 16px; border-radius: 14px; background: #2c1e0c;
+    border: 1px solid #d97706; color: #fef3c7;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  }
+  .confirm-card.visible { display: block; }
+  .confirm-title { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: #fbbf24; }
+  .confirm-meta { font-size: 12.5px; line-height: 1.45; color: #fde68a; margin-bottom: 10px; }
+  .confirm-meta strong { color: #fff; }
+  .confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .btn-cancel, .btn-approve {
+    border: none; padding: 8px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .btn-cancel { background: #3f3f46; color: #f4f4f5; }
+  .btn-cancel:hover { background: #52525b; }
+  .btn-approve { background: #d97706; color: #111827; }
+  .btn-approve:hover { background: #f59e0b; }
+
+  .chat {
+    flex: 1; overflow-y: auto; padding: 24px 18px 20px; display: flex; flex-direction: column; gap: 16px;
+  }
+  .chat-inner { width: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .empty {
+    margin: auto 0; text-align: center; padding: 48px 16px; color: var(--muted);
+  }
+  .empty h2 { color: var(--text); font-size: 22px; font-weight: 600; margin: 0 0 8px; }
+  .empty p { margin: 0; font-size: 13.5px; line-height: 1.55; }
+  .msg { display: flex; gap: 12px; align-items: flex-start; line-height: 1.55; font-size: 14.5px; }
+  .msg.user { justify-content: flex-end; }
+  .bubble-user {
+    max-width: 78%; background: var(--surface); color: var(--text);
+    padding: 10px 15px; border-radius: 18px; white-space: pre-wrap; word-break: break-word;
+  }
+  .bubble-user.partial { opacity: 0.78; border: 1px dashed rgba(34,197,94,0.5); }
+  .avatar {
+    width: 28px; height: 28px; border-radius: 999px; background: #1a2e28;
+    border: 1px solid rgba(16,163,127,0.45); display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; color: #34d399; flex-shrink: 0; margin-top: 2px;
+  }
+  .bubble-bot { max-width: 86%; color: var(--text); padding: 2px 0; white-space: pre-wrap; word-break: break-word; }
+  .bubble-bot.partial { color: #93c5fd; font-style: italic; }
+  .bubble-warn {
+    max-width: 92%; background: var(--warn-bg); border: 1px solid var(--warn-border);
+    color: var(--warn-text); padding: 9px 13px; border-radius: 12px; font-size: 13px;
+  }
+  .code-card {
+    width: 100%; max-width: 660px; background: #161616; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 12px; overflow: hidden; font-size: 12.5px;
+  }
+  .code-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; background: #1f1f1f; border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .code-fname { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: #f3f4f6; font-weight: 600; }
+  .code-status { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+  .code-status.ok { background: rgba(16,185,129,0.18); color: #34d399; border: 1px solid rgba(16,185,129,0.35); }
+  .code-status.fail { background: rgba(239,68,68,0.18); color: #f87171; border: 1px solid rgba(239,68,68,0.35); }
+  .code-summary { padding: 8px 12px; color: #d1d5db; font-size: 12.5px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+  .code-pre {
+    margin: 0; padding: 10px 12px; max-height: 260px; overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px;
+    line-height: 1.45; color: #e5e7eb; background: #0f1115; white-space: pre;
+  }
+  .code-out {
+    margin: 0; padding: 8px 12px; max-height: 140px; overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px;
+    line-height: 1.4; background: #14171d; color: #93c5fd; border-top: 1px solid rgba(255,255,255,0.08); white-space: pre-wrap;
+  }
+  .code-out.err { color: #fca5a5; }
+  .code-actions {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 8px 12px; background: #1b1b1b; border-top: 1px solid rgba(255,255,255,0.08);
+  }
+  .code-btn-group { display: flex; gap: 8px; }
+  .code-btn {
+    border: 1px solid rgba(255,255,255,0.16); background: #262626; color: #f3f4f6;
+    border-radius: 7px; padding: 5px 11px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .code-btn:hover { background: #333333; }
+  .code-btn.primary { background: #10a37f; border-color: #10a37f; color: #ffffff; }
+  .code-btn.primary:hover { background: #0e906f; }
+  .code-save-note { font-size: 11px; color: #9ca3af; }
+  .tool-card, .review-card {
+    width: 100%; max-width: 660px; background: #161616; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 12px; overflow: hidden; font-size: 12.5px;
+  }
+  .tool-header, .review-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; background: #1d222b; border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .review-header { background: #1f1b2b; }
+  .tool-title, .review-title { font-size: 12.5px; font-weight: 600; color: #f3f4f6; }
+  .tool-badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 6px; white-space: nowrap;
+    background: rgba(59,130,246,0.18); color: #93c5fd; border: 1px solid rgba(59,130,246,0.35);
+  }
+  .review-badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 6px; white-space: nowrap;
+    background: rgba(168,85,247,0.18); color: #d8b4fe; border: 1px solid rgba(168,85,247,0.35);
+  }
+  .tool-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .tool-opt {
+    border: 1px solid rgba(255,255,255,0.1); background: #12151b; border-radius: 9px;
+    padding: 9px 11px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .tool-opt-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .tool-opt-name { font-weight: 600; color: #f9fafb; font-size: 12.5px; }
+  .tool-opt-reason { color: #d1d5db; font-size: 12px; }
+  .tool-opt-trade { color: #9ca3af; font-size: 11px; }
+  .review-pre {
+    margin: 0; padding: 10px 12px; max-height: 290px; overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px;
+    line-height: 1.5; color: #e5e7eb; background: #111018; white-space: pre-wrap; word-break: break-word;
+  }
+  .plan-card, .security-card, .dream-card {
+    width: 100%; max-width: 660px; background: #161616; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 12px; overflow: hidden; font-size: 12.5px;
+  }
+  .plan-header {
+    display: flex; align-items: center; justify-content: space-between; padding: 8px 12px;
+    background: #17212b; border-bottom: 1px solid rgba(255,255,255,0.08); color: #93c5fd; font-weight: 600;
+  }
+  .plan-list { margin: 0; padding: 9px 14px 10px 28px; color: #e5e7eb; line-height: 1.55; }
+  .security-card { border-color: rgba(239,68,68,0.45); background: #221416; color: #fecaca; padding: 10px 13px; }
+  .dream-card { border-color: rgba(168,85,247,0.35); background: #1b1624; color: #e9d5ff; padding: 9px 13px; font-size: 12px; }
+  .meta-time { font-size: 10.5px; color: #7a7a7a; margin-top: 3px; }
+  .msg.user .meta-time { text-align: right; }
+
+  .composer-wrap { padding: 8px 16px 18px; flex-shrink: 0; }
+  .composer {
+    max-width: 760px; margin: 0 auto; background: var(--surface); border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 24px; padding: 8px 10px 8px 14px; display: flex; align-items: flex-end; gap: 8px;
+  }
+  .composer textarea {
+    flex: 1; border: none; background: transparent; color: var(--text); resize: none;
+    font-family: inherit; font-size: 14.5px; line-height: 1.45; max-height: 130px;
+    padding: 6px 2px; outline: none;
+  }
+  .composer textarea::placeholder { color: #8e8e8e; }
+  .action-btn {
+    width: 36px; height: 36px; border-radius: 999px; border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .mic-btn { background: transparent; color: var(--text); border: 1px solid rgba(255,255,255,0.14); }
+  .mic-btn.active {
+    background: rgba(34,197,94,0.2); border-color: rgba(34,197,94,0.65); color: #4ade80;
+    box-shadow: 0 0 0 3px rgba(34,197,94,0.16);
+  }
+  .mic-btn.paused { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fbbf24; }
+  .send-btn { background: #ececec; color: #171717; }
+  .send-btn:hover { background: #ffffff; }
+  .hint { text-align: center; font-size: 11px; color: #7a7a7a; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="sb-top">
+      <div class="brand">
+        <span class="dot" id="sbDot"></span>
+        <span>Jarvis</span>
+      </div>
+      <button class="icon-btn" id="collapseBtn" title="Recolher barra lateral">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+      </button>
+    </div>
+
+    <div class="status-card">
+      <div class="status-row">
+        <span class="dot" id="apiCardDot"></span>
+        <span id="apiCardTitle">API Gemini</span>
+      </div>
+      <div class="status-sub" id="apiCardDetail">Conectando...</div>
+    </div>
+
+    <div class="status-card">
+      <div class="status-row">
+        <span class="dot live" id="envCardDot"></span>
+        <span id="envCardTitle">Modo: Desktop Windows</span>
+      </div>
+      <div class="status-sub" id="envCardDetail">Opera qualquer app e arquivos do Windows.</div>
+    </div>
+
+    <div class="status-card">
+      <div class="status-row">
+        <span class="dot idle" id="browserCardDot"></span>
+        <span id="browserCardTitle">Navegador: Em espera</span>
+      </div>
+      <div class="status-sub" id="browserCardDetail">O Chrome só abre quando você pedir.</div>
+    </div>
+
+    <div class="status-card">
+      <div class="status-row">
+        <span class="dot" id="cardDot"></span>
+        <span id="statusText">Online</span>
+      </div>
+      <div class="status-sub" id="statusDetail">Pronto em modo de espera</div>
+    </div>
+
+    <div class="sb-label">Histórico da sessão</div>
+    <div class="history" id="historyList">
+      <div class="hist-empty">Nenhum comando ainda.</div>
+    </div>
+
+    <div class="sb-footer">
+      <button class="sb-btn" id="sbMicBtn">Pausar voz</button>
+      <button class="sb-btn" id="hideTrayBtn">Ocultar para bandeja</button>
+      <div class="tray-note">Fechar (X) mantém o Jarvis ativo na bandeja. Para encerrar, clique com o botão direito no ícone → Sair.</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="tb-left">
+        <button class="icon-btn" id="expandBtn" title="Mostrar barra lateral" style="display:none;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
+        <div class="tb-title">Jarvis</div>
+        <div class="tb-tabs" role="tablist">
+          <button class="tb-tab active" id="tabChatBtn" role="tab" aria-selected="true">Chat</button>
+          <button class="tb-tab" id="tabEnginesBtn" role="tab" aria-selected="false">
+            <span>Motores Conectados</span>
+            <span class="tb-tab-count" id="tabEnginesCount"></span>
+          </button>
+          <button class="tb-tab" id="tabAutonomyBtn" role="tab" aria-selected="false">
+            <span>Autonomia</span>
+            <span class="tb-tab-count" id="tabAutonomyCount"></span>
+          </button>
+        </div>
+        <div class="tb-status-group">
+          <div class="status-badge" id="topApiBadge">
+            <span class="dot connecting" id="topApiDot"></span>
+            <span id="topApiText">API: Conectando</span>
+          </div>
+          <div class="status-badge" id="topEnvBadge">
+            <span class="dot live" id="topEnvDot"></span>
+            <span id="topEnvText">Modo: Desktop</span>
+          </div>
+          <div class="status-badge" id="topBrowserBadge">
+            <span class="dot idle" id="topBrowserDot"></span>
+            <span id="topBrowserText">Navegador: Desconectado</span>
+          </div>
+        </div>
+      </div>
+      <div class="tb-right">
+        <button class="tb-stop" id="topStopBtn" title="Parada de emergência imediata (Ctrl+Alt+P)">Parar</button>
+        <button class="tb-hide" id="topHideBtn">Ocultar para bandeja</button>
+      </div>
+    </header>
+
+    <div class="cooldown-bar" id="cooldownBar">
+      <span id="cooldownText">Limite de cota da API atingido, tentando novamente em 0s.</span>
+    </div>
+
+    <div class="confirm-card" id="confirmCard">
+      <div class="confirm-title">Confirmação humana obrigatória</div>
+      <div class="confirm-meta" id="confirmMeta"></div>
+      <div class="confirm-actions">
+        <button class="btn-cancel" id="confirmCancelBtn">Cancelar ação</button>
+        <button class="btn-approve" id="confirmApproveBtn">Aprovar e executar</button>
+      </div>
+    </div>
+
+    <section class="chat" id="chatScroll">
+      <div class="chat-inner" id="chatInner">
+        <div class="empty" id="emptyState">
+          <h2>Como posso ajudar?</h2>
+          <p>Fale naturalmente (Gemini Live) ou digite um comando para o Windows inteiro.<br>Abra apps (WhatsApp Desktop, Bloco de Notas, Explorador, jogos), organize arquivos ou navegue no Chrome.<br>As 4 travas sempre pedem confirmação aqui em qualquer aplicativo.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="engines-view" id="enginesView" aria-hidden="true">
+      <div class="engines-inner">
+        <div class="engines-head">
+          <div>
+            <h2>Motores Conectados</h2>
+            <p>Status em tempo real de cada componente do Jarvis. Chaves de API nunca são exibidas aqui.</p>
+          </div>
+          <button class="tb-hide" id="refreshEnginesBtn">Atualizar agora</button>
+        </div>
+        <div class="engines-grid" id="enginesGrid"></div>
+        <div class="engines-foot">
+          <strong>Onde configurar chaves opcionais:</strong> abra o arquivo <code style="color:#ececec">.env</code> na pasta do Jarvis para preencher <code style="color:#ececec">GEMINI_API_KEY</code> ou <code style="color:#ececec">OPENROUTER_API_KEY</code> (autorrevisão gratuita 2x/dia). Fechar esta janela mantém o Jarvis rodando na bandeja do Windows — para encerrar, clique com o botão direito no ícone da bandeja e escolha <strong>Sair</strong>.
+        </div>
+      </div>
+    </section>
+
+    <section class="autonomy-view" id="autonomyView" aria-hidden="true">
+      <div class="auto-inner">
+        <div class="engines-head">
+          <div>
+            <h2>Autonomia Operacional (Self-Managed)</h2>
+            <p>Auditoria, 5 pontos de restauração com ensaio isolado, roteador central, Operation Journal, testes reais e benchmark.</p>
+          </div>
+          <div class="auto-actions">
+            <button class="auto-btn primary" id="autoRunBtn">Ciclo completo</button>
+            <button class="auto-btn" id="autoAuditBtn">Auditar</button>
+            <button class="auto-btn" id="autoBackupBtn">Criar backup</button>
+            <button class="auto-btn" id="autoTestBtn">Testes + Segurança</button>
+            <button class="auto-btn" id="autoBenchBtn">Benchmark</button>
+            <button class="auto-btn warn" id="autoReconcileBtn">Reconciliar</button>
+            <label class="auto-toggle"><input type="checkbox" id="autoWeeklyChk" checked> Manutenção semanal</label>
+          </div>
+        </div>
+        <div class="auto-alert" id="autoAlertBox"></div>
+        <div class="auto-msg" id="autoMsgBox"></div>
+        <div class="auto-grid">
+          <div class="auto-card">
+            <h3>Ambiente e Limites</h3>
+            <div id="autoEnvBody" class="auto-sub">Clique em Auditar ou Ciclo completo para coletar métricas reais.</div>
+          </div>
+          <div class="auto-card">
+            <h3>Roteador Central e Ollama</h3>
+            <div id="autoRouterBody" class="auto-list"></div>
+          </div>
+        </div>
+        <div class="auto-card">
+          <h3>Orquestrador (9 etapas)</h3>
+          <div class="auto-stages" id="autoStagesBody"></div>
+        </div>
+        <div class="auto-grid">
+          <div class="auto-card">
+            <h3>Pontos de Restauração (últimos 5)</h3>
+            <div id="autoBackupsBody" class="auto-list"></div>
+          </div>
+          <div class="auto-card">
+            <h3>Operation Journal</h3>
+            <div id="autoJournalBody" class="auto-list"></div>
+          </div>
+        </div>
+        <div class="auto-card">
+          <h3>Matriz de Testes (Integração, Falhas, Recuperação e Segurança)</h3>
+          <div id="autoTestsBody" class="auto-list"></div>
+        </div>
+        <div class="auto-grid">
+          <div class="auto-card">
+            <h3>Matriz de Capacidades (Windows / IA)</h3>
+            <div id="autoCapsBody" class="auto-list"></div>
+          </div>
+          <div class="auto-card">
+            <h3>Ações Humanas (quando necessário)</h3>
+            <div id="autoHumanBody" class="auto-list"></div>
+          </div>
+        </div>
+        <div class="auto-grid">
+          <div class="auto-card">
+            <h3>Benchmark (Cold vs. Warm)</h3>
+            <div id="autoBenchBody" class="auto-sub">Nenhum benchmark executado nesta sessão.</div>
+          </div>
+          <div class="auto-card">
+            <h3>Relatório Final (8 itens)</h3>
+            <div id="autoReportBody" class="auto-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="composer-wrap" id="composerWrap">
+      <div class="composer">
+        <textarea id="cmdInput" rows="1" placeholder="Ex.: abre o bloco de notas, abre downloads, ou fale diretamente..."></textarea>
+        <button class="action-btn mic-btn active" id="micBtn" title="Ligar/pausar voz em tempo real (Gemini Live)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        </button>
+        <button class="action-btn send-btn" id="sendBtn" title="Enviar comando">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+        </button>
+      </div>
+      <div class="hint" id="composerHint">4 travas obrigatórias em QUALQUER app: exclusão, finanças, configurações do sistema e envios não ditados.</div>
+    </div>
+  </main>
+</div>
+
+<script>
+(function() {
+  var lastId = 0;
+  var activeConfirmId = null;
+  var sidebar = document.getElementById('sidebar');
+  var expandBtn = document.getElementById('expandBtn');
+  var collapseBtn = document.getElementById('collapseBtn');
+  var chatScroll = document.getElementById('chatScroll');
+  var chatInner = document.getElementById('chatInner');
+  var emptyState = document.getElementById('emptyState');
+  var historyList = document.getElementById('historyList');
+  var cmdInput = document.getElementById('cmdInput');
+  var sendBtn = document.getElementById('sendBtn');
+  var micBtn = document.getElementById('micBtn');
+  var sbMicBtn = document.getElementById('sbMicBtn');
+  var statusText = document.getElementById('statusText');
+  var statusDetail = document.getElementById('statusDetail');
+  var sbDot = document.getElementById('sbDot');
+  var cardDot = document.getElementById('cardDot');
+  var apiCardDot = document.getElementById('apiCardDot');
+  var apiCardTitle = document.getElementById('apiCardTitle');
+  var apiCardDetail = document.getElementById('apiCardDetail');
+  var browserCardDot = document.getElementById('browserCardDot');
+  var browserCardTitle = document.getElementById('browserCardTitle');
+  var browserCardDetail = document.getElementById('browserCardDetail');
+  var envCardDot = document.getElementById('envCardDot');
+  var envCardTitle = document.getElementById('envCardTitle');
+  var envCardDetail = document.getElementById('envCardDetail');
+  var topApiDot = document.getElementById('topApiDot');
+  var topApiText = document.getElementById('topApiText');
+  var topEnvDot = document.getElementById('topEnvDot');
+  var topEnvText = document.getElementById('topEnvText');
+  var topBrowserDot = document.getElementById('topBrowserDot');
+  var topBrowserText = document.getElementById('topBrowserText');
+  var cooldownBar = document.getElementById('cooldownBar');
+  var cooldownText = document.getElementById('cooldownText');
+  var confirmCard = document.getElementById('confirmCard');
+  var confirmMeta = document.getElementById('confirmMeta');
+  var confirmCancelBtn = document.getElementById('confirmCancelBtn');
+  var confirmApproveBtn = document.getElementById('confirmApproveBtn');
+  var tabChatBtn = document.getElementById('tabChatBtn');
+  var tabEnginesBtn = document.getElementById('tabEnginesBtn');
+  var tabEnginesCount = document.getElementById('tabEnginesCount');
+  var enginesView = document.getElementById('enginesView');
+  var enginesGrid = document.getElementById('enginesGrid');
+  var tabAutonomyBtn = document.getElementById('tabAutonomyBtn');
+  var tabAutonomyCount = document.getElementById('tabAutonomyCount');
+  var autonomyView = document.getElementById('autonomyView');
+  var autoAlertBox = document.getElementById('autoAlertBox');
+  var autoMsgBox = document.getElementById('autoMsgBox');
+  var autoWeeklyChk = document.getElementById('autoWeeklyChk');
+  var autoBusy = false;
+  var pendingRestoreId = '';
+  var composerWrap = document.getElementById('composerWrap');
+  var refreshEnginesBtn = document.getElementById('refreshEnginesBtn');
+  var partialUserEl = null;
+  var partialBotEl = null;
+
+  collapseBtn.onclick = function() {
+    sidebar.classList.add('collapsed');
+    expandBtn.style.display = 'flex';
+  };
+  expandBtn.onclick = function() {
+    sidebar.classList.remove('collapsed');
+    expandBtn.style.display = 'none';
+  };
+
+  function dotClass(status) {
+    if (status === 'Ouvindo' || status === 'live') return 'dot listening';
+    if (status === 'Falando') return 'dot speaking';
+    if (status === 'Pausado' || status === 'connecting') return 'dot paused';
+    if (status === 'Erro' || status === 'rate_limit' || status === 'auth_error') return 'dot error';
+    if (status === 'disconnected' || status === 'idle') return 'dot idle';
+    return 'dot';
+  }
+
+  function apiShortLabel(code) {
+    if (code === 'live') return 'API: Live conectada';
+    if (code === 'ready') return 'API: Pronta';
+    if (code === 'rate_limit') return 'API: Limite 429';
+    if (code === 'auth_error') return 'API: Chave inválida';
+    if (code === 'disconnected') return 'API: Desconectada';
+    return 'API: Conectando';
+  }
+
+  function removeEmpty() {
+    if (emptyState && emptyState.parentNode) {
+      emptyState.parentNode.removeChild(emptyState);
+      emptyState = null;
+    }
+  }
+
+  function updatePartials(userPartial, botPartial) {
+    if (userPartial) {
+      removeEmpty();
+      if (!partialUserEl) {
+        partialUserEl = document.createElement('div');
+        partialUserEl.className = 'msg user';
+        var b = document.createElement('div');
+        b.className = 'bubble-user partial';
+        partialUserEl.appendChild(b);
+        chatInner.appendChild(partialUserEl);
+      }
+      partialUserEl.firstChild.textContent = userPartial;
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+    } else if (partialUserEl && partialUserEl.parentNode) {
+      partialUserEl.parentNode.removeChild(partialUserEl);
+      partialUserEl = null;
+    }
+
+    if (botPartial) {
+      removeEmpty();
+      if (!partialBotEl) {
+        partialBotEl = document.createElement('div');
+        partialBotEl.className = 'msg bot';
+        var av = document.createElement('div');
+        av.className = 'avatar';
+        av.textContent = 'J';
+        var b2 = document.createElement('div');
+        b2.className = 'bubble-bot partial';
+        partialBotEl.appendChild(av);
+        partialBotEl.appendChild(b2);
+        chatInner.appendChild(partialBotEl);
+      }
+      partialBotEl.lastChild.textContent = botPartial;
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+    } else if (partialBotEl && partialBotEl.parentNode) {
+      partialBotEl.parentNode.removeChild(partialBotEl);
+      partialBotEl = null;
+    }
+  }
+
+  function appendMessage(m) {
+    removeEmpty();
+    var row = document.createElement('div');
+    row.className = 'msg ' + (m.role === 'user' ? 'user' : 'bot');
+
+    if (m.role === 'user') {
+      var wrap = document.createElement('div');
+      wrap.style.maxWidth = '78%';
+      var b = document.createElement('div');
+      b.className = 'bubble-user';
+      b.style.maxWidth = '100%';
+      b.textContent = m.text;
+      var t = document.createElement('div');
+      t.className = 'meta-time';
+      t.textContent = m.time || '';
+      wrap.appendChild(b);
+      wrap.appendChild(t);
+      row.appendChild(wrap);
+    } else if (m.role === 'warning' || m.kind === 'rate_limit' || m.kind === 'guardrail') {
+      var av = document.createElement('div');
+      av.className = 'avatar';
+      av.textContent = '!';
+      av.style.color = '#fbbf24';
+      av.style.borderColor = 'rgba(245,158,11,0.5)';
+      av.style.background = '#33240e';
+      var bw = document.createElement('div');
+      bw.className = 'bubble-warn';
+      bw.textContent = m.text;
+      row.appendChild(av);
+      row.appendChild(bw);
+    } else if (m.kind === 'code_result' && m.codeData) {
+      var cd = m.codeData;
+      var avc = document.createElement('div');
+      avc.className = 'avatar';
+      avc.textContent = 'J';
+      var card = document.createElement('div');
+      card.className = 'code-card';
+
+      var hdr = document.createElement('div');
+      hdr.className = 'code-header';
+      var fn = document.createElement('span');
+      fn.className = 'code-fname';
+      fn.textContent = cd.filename || 'script.py';
+      var st = document.createElement('span');
+      st.className = 'code-status ' + (cd.ok ? 'ok' : 'fail');
+      st.textContent = cd.ok
+        ? ('Funcionando (tentativa ' + cd.attempts + '/' + cd.maxAttempts + ')')
+        : ('Erro após ' + cd.attempts + '/' + cd.maxAttempts + ' tentativas');
+      hdr.appendChild(fn);
+      hdr.appendChild(st);
+      card.appendChild(hdr);
+
+      if (m.text) {
+        var sum = document.createElement('div');
+        sum.className = 'code-summary';
+        sum.textContent = m.text;
+        card.appendChild(sum);
+      }
+
+      if (cd.code) {
+        var pre = document.createElement('pre');
+        pre.className = 'code-pre';
+        pre.textContent = cd.code;
+        card.appendChild(pre);
+      }
+
+      var outText = '';
+      var isErr = false;
+      if (cd.stdout) outText += 'Saída:\n' + cd.stdout;
+      if (cd.stderr) {
+        outText += (outText ? '\n\n' : '') + 'Erro:\n' + cd.stderr;
+        isErr = !cd.ok;
+      }
+      if (outText) {
+        var outPre = document.createElement('pre');
+        outPre.className = 'code-out' + (isErr ? ' err' : '');
+        outPre.textContent = outText;
+        card.appendChild(outPre);
+      }
+
+      var acts = document.createElement('div');
+      acts.className = 'code-actions';
+      var grp = document.createElement('div');
+      grp.className = 'code-btn-group';
+      var note = document.createElement('span');
+      note.className = 'code-save-note';
+      note.textContent = 'Sandbox isolado';
+
+      var copyBtn = document.createElement('button');
+      copyBtn.className = 'code-btn';
+      copyBtn.textContent = 'Copiar código';
+      (function(codeStr, btnRef) {
+        btnRef.onclick = function() {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(codeStr).then(function() {
+              btnRef.textContent = 'Copiado!';
+              setTimeout(function() { btnRef.textContent = 'Copiar código'; }, 1500);
+            }).catch(function() {});
+          }
+        };
+      })(cd.code || '', copyBtn);
+
+      var saveBtn = document.createElement('button');
+      saveBtn.className = 'code-btn primary';
+      saveBtn.textContent = 'Salvar em pasta...';
+      (function(artId, noteRef, btnRef) {
+        btnRef.onclick = function() {
+          btnRef.disabled = true;
+          noteRef.textContent = 'Escolha a pasta...';
+          fetch('/api/code/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ artifactId: artId })
+          })
+          .then(function(r) { return r.json(); })
+          .then(function(resp) {
+            btnRef.disabled = false;
+            if (resp && resp.ok) {
+              noteRef.textContent = 'Salvo em: ' + resp.savedPath;
+            } else if (resp && resp.cancelled) {
+              noteRef.textContent = 'Salvamento cancelado.';
+            } else {
+              noteRef.textContent = (resp && resp.error) ? resp.error : 'Não foi possível salvar.';
+            }
+          })
+          .catch(function() {
+            btnRef.disabled = false;
+            noteRef.textContent = 'Erro ao salvar arquivo.';
+          });
+        };
+      })(cd.id || '', note, saveBtn);
+
+      grp.appendChild(copyBtn);
+      grp.appendChild(saveBtn);
+      acts.appendChild(grp);
+      acts.appendChild(note);
+      card.appendChild(acts);
+
+      row.appendChild(avc);
+      row.appendChild(card);
+    } else if (m.kind === 'tool_alternatives' && m.toolData) {
+      var td = m.toolData;
+      var avt = document.createElement('div');
+      avt.className = 'avatar';
+      avt.textContent = 'J';
+      var tcard = document.createElement('div');
+      tcard.className = 'tool-card';
+
+      var thdr = document.createElement('div');
+      thdr.className = 'tool-header';
+      var ttitle = document.createElement('span');
+      ttitle.className = 'tool-title';
+      ttitle.textContent = 'Alternativas para: ' + (td.taskLabel || 'tarefa');
+      var tbadge = document.createElement('span');
+      tbadge.className = 'tool-badge';
+      tbadge.textContent = td.usedWebSearch ? 'Pesquisa web' : 'Análise local Gemini';
+      thdr.appendChild(ttitle);
+      thdr.appendChild(tbadge);
+      tcard.appendChild(thdr);
+
+      var tsum = document.createElement('div');
+      tsum.className = 'code-summary';
+      tsum.textContent = (td.currentTool ? ('Atual: ' + td.currentTool + ' — ') : '') + (m.text || 'Escolha se deseja trocar. Nada muda sem sua aprovação.');
+      tcard.appendChild(tsum);
+
+      var tbody = document.createElement('div');
+      tbody.className = 'tool-body';
+      var tnote = document.createElement('span');
+      tnote.className = 'code-save-note';
+      tnote.textContent = 'Aguardando sua decisão.';
+      var optBtns = [];
+
+      var opts = td.options || [];
+      for (var oi = 0; oi < opts.length; oi++) {
+        var opt = opts[oi];
+        var optEl = document.createElement('div');
+        optEl.className = 'tool-opt';
+        var oinfo = document.createElement('div');
+        oinfo.className = 'tool-opt-info';
+        var oname = document.createElement('div');
+        oname.className = 'tool-opt-name';
+        oname.textContent = opt.name || 'Opção';
+        var oreason = document.createElement('div');
+        oreason.className = 'tool-opt-reason';
+        oreason.textContent = opt.reason || '';
+        oinfo.appendChild(oname);
+        oinfo.appendChild(oreason);
+        if (opt.tradeoff) {
+          var otrade = document.createElement('div');
+          otrade.className = 'tool-opt-trade';
+          otrade.textContent = 'Atenção: ' + opt.tradeoff;
+          oinfo.appendChild(otrade);
+        }
+        var swapBtn = document.createElement('button');
+        swapBtn.className = 'code-btn primary';
+        swapBtn.textContent = 'Trocar para esta';
+        swapBtn.style.whiteSpace = 'nowrap';
+        swapBtn.style.flexShrink = '0';
+        optBtns.push(swapBtn);
+        (function(propId, toolName, toolNotes, noteRef, allBtns) {
+          swapBtn.onclick = function() {
+            for (var bi = 0; bi < allBtns.length; bi++) allBtns[bi].disabled = true;
+            fetch('/api/tools/approve', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ proposalId: propId, tool: toolName, notes: toolNotes })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(resp) {
+              if (resp && resp.ok) {
+                noteRef.textContent = 'Trocado! Preferência salva: ' + toolName;
+              } else {
+                noteRef.textContent = (resp && resp.error) ? resp.error : 'Não foi possível salvar a troca.';
+                for (var bi2 = 0; bi2 < allBtns.length; bi2++) allBtns[bi2].disabled = false;
+              }
+            })
+            .catch(function() {
+              noteRef.textContent = 'Erro ao salvar troca.';
+              for (var bi3 = 0; bi3 < allBtns.length; bi3++) allBtns[bi3].disabled = false;
+            });
+          };
+        })(td.id || '', opt.name || '', opt.reason || '', tnote, optBtns);
+        optEl.appendChild(oinfo);
+        optEl.appendChild(swapBtn);
+        tbody.appendChild(optEl);
+      }
+      tcard.appendChild(tbody);
+
+      var tacts = document.createElement('div');
+      tacts.className = 'code-actions';
+      var keepBtn = document.createElement('button');
+      keepBtn.className = 'code-btn';
+      keepBtn.textContent = 'Manter atual';
+      optBtns.push(keepBtn);
+      (function(propId, noteRef, allBtns) {
+        keepBtn.onclick = function() {
+          for (var bi = 0; bi < allBtns.length; bi++) allBtns[bi].disabled = true;
+          fetch('/api/tools/keep', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ proposalId: propId })
+          })
+          .then(function() {
+            noteRef.textContent = 'Mantida a ferramenta atual.';
+          })
+          .catch(function() {
+            noteRef.textContent = 'Mantida a ferramenta atual.';
+          });
+        };
+      })(td.id || '', tnote, optBtns);
+      tacts.appendChild(keepBtn);
+      tacts.appendChild(tnote);
+      tcard.appendChild(tacts);
+
+      row.appendChild(avt);
+      row.appendChild(tcard);
+    } else if (m.kind === 'review_report' && m.reviewData) {
+      var rd = m.reviewData;
+      var avr = document.createElement('div');
+      avr.className = 'avatar';
+      avr.textContent = 'J';
+      var rcard = document.createElement('div');
+      rcard.className = 'review-card';
+
+      var rhdr = document.createElement('div');
+      rhdr.className = 'review-header';
+      var rtitle = document.createElement('span');
+      rtitle.className = 'review-title';
+      rtitle.textContent = 'Autorrevisão diária (jarvis_sugestoes.txt)';
+      var rbadge = document.createElement('span');
+      rbadge.className = 'review-badge';
+      rbadge.textContent = rd.model || 'Revisor gratuito';
+      rhdr.appendChild(rtitle);
+      rhdr.appendChild(rbadge);
+      rcard.appendChild(rhdr);
+
+      var rsum = document.createElement('div');
+      rsum.className = 'code-summary';
+      rsum.textContent = m.text || 'Nenhuma alteração foi aplicada automaticamente. Você decide o que implementar.';
+      rcard.appendChild(rsum);
+
+      var rpre = document.createElement('pre');
+      rpre.className = 'review-pre';
+      rpre.textContent = rd.content || '';
+      rcard.appendChild(rpre);
+
+      var racts = document.createElement('div');
+      racts.className = 'code-actions';
+      var rgrp = document.createElement('div');
+      rgrp.className = 'code-btn-group';
+      var rnote = document.createElement('span');
+      rnote.className = 'code-save-note';
+      rnote.textContent = rd.date ? ('Data: ' + rd.date) : 'Somente leitura';
+
+      var rcopyBtn = document.createElement('button');
+      rcopyBtn.className = 'code-btn';
+      rcopyBtn.textContent = 'Copiar relatório';
+      (function(textStr, btnRef) {
+        btnRef.onclick = function() {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(textStr).then(function() {
+              btnRef.textContent = 'Copiado!';
+              setTimeout(function() { btnRef.textContent = 'Copiar relatório'; }, 1500);
+            }).catch(function() {});
+          }
+        };
+      })(rd.content || '', rcopyBtn);
+
+      var rreadBtn = document.createElement('button');
+      rreadBtn.className = 'code-btn primary';
+      rreadBtn.textContent = 'Marcar como lido';
+      (function(repId, noteRef, btnRef) {
+        btnRef.onclick = function() {
+          btnRef.disabled = true;
+          fetch('/api/review/dismiss', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reportId: repId })
+          })
+          .then(function() {
+            btnRef.textContent = 'Lido';
+            noteRef.textContent = 'Marcado como lido (salvo em jarvis_sugestoes.txt).';
+          })
+          .catch(function() {
+            btnRef.disabled = false;
+          });
+        };
+      })(rd.reportId || '', rnote, rreadBtn);
+
+      rgrp.appendChild(rcopyBtn);
+      rgrp.appendChild(rreadBtn);
+      racts.appendChild(rgrp);
+      racts.appendChild(rnote);
+      rcard.appendChild(racts);
+
+      row.appendChild(avr);
+      row.appendChild(rcard);
+    } else if (m.kind === 'plan_card' && m.planData) {
+      var pd = m.planData;
+      var avp = document.createElement('div');
+      avp.className = 'avatar';
+      avp.textContent = 'J';
+      var pcard = document.createElement('div');
+      pcard.className = 'plan-card';
+      var phdr = document.createElement('div');
+      phdr.className = 'plan-header';
+      phdr.textContent = 'Plano em etapas (' + ((pd.steps || []).length) + ' passos)';
+      var pol = document.createElement('ol');
+      pol.className = 'plan-list';
+      var psteps = pd.steps || [];
+      for (var pi = 0; pi < psteps.length; pi++) {
+        var pli = document.createElement('li');
+        pli.textContent = psteps[pi];
+        pol.appendChild(pli);
+      }
+      pcard.appendChild(phdr);
+      pcard.appendChild(pol);
+      row.appendChild(avp);
+      row.appendChild(pcard);
+    } else if (m.kind === 'security_alert') {
+      var avs = document.createElement('div');
+      avs.className = 'avatar';
+      avs.textContent = '!';
+      avs.style.color = '#fca5a5';
+      avs.style.borderColor = 'rgba(239,68,68,0.55)';
+      avs.style.background = '#2f1619';
+      var scard = document.createElement('div');
+      scard.className = 'security-card';
+      scard.textContent = m.text;
+      row.appendChild(avs);
+      row.appendChild(scard);
+    } else if (m.kind === 'checkup' && m.checkupData) {
+      var ck = m.checkupData;
+      var avck = document.createElement('div');
+      avck.className = 'avatar';
+      avck.textContent = 'J';
+      var ccard = document.createElement('div');
+      ccard.className = 'checkup-card';
+      var chdr = document.createElement('div');
+      chdr.className = 'checkup-header';
+      var ctitle = document.createElement('span');
+      ctitle.textContent = ck.title || 'Checkup de inicialização';
+      var ctime = document.createElement('span');
+      ctime.style.fontSize = '11px';
+      ctime.style.color = '#9ca3af';
+      ctime.textContent = m.time || '';
+      chdr.appendChild(ctitle);
+      chdr.appendChild(ctime);
+      ccard.appendChild(chdr);
+      var cbody = document.createElement('div');
+      cbody.className = 'checkup-body';
+      if (ck.readyItems && ck.readyItems.length) {
+        var okDiv = document.createElement('div');
+        okDiv.className = 'checkup-ok';
+        okDiv.textContent = 'Funcionando 100%: ' + ck.readyItems.join(', ') + '.';
+        cbody.appendChild(okDiv);
+      }
+      if (ck.standbyItems && ck.standbyItems.length) {
+        var sbDiv = document.createElement('div');
+        sbDiv.className = 'checkup-standby';
+        sbDiv.textContent = 'Em espera: ' + ck.standbyItems.join(', ') + '.';
+        cbody.appendChild(sbDiv);
+      }
+      if (ck.missingItems && ck.missingItems.length) {
+        for (var k = 0; k < ck.missingItems.length; k++) {
+          var wDiv = document.createElement('div');
+          wDiv.className = 'checkup-warn';
+          wDiv.textContent = ck.missingItems[k].message || ck.missingItems[k].name || '';
+          cbody.appendChild(wDiv);
+        }
+      }
+      ccard.appendChild(cbody);
+      row.appendChild(avck);
+      row.appendChild(ccard);
+    } else if (m.kind === 'dream_summary') {
+      var avd = document.createElement('div');
+      avd.className = 'avatar';
+      avd.textContent = 'D';
+      avd.style.color = '#d8b4fe';
+      avd.style.borderColor = 'rgba(168,85,247,0.5)';
+      avd.style.background = '#231733';
+      var dcard = document.createElement('div');
+      dcard.className = 'dream-card';
+      dcard.textContent = m.text;
+      row.appendChild(avd);
+      row.appendChild(dcard);
+    } else {
+      var av2 = document.createElement('div');
+      av2.className = 'avatar';
+      av2.textContent = 'J';
+      var w2 = document.createElement('div');
+      w2.style.maxWidth = '86%';
+      var b2 = document.createElement('div');
+      b2.className = 'bubble-bot';
+      b2.style.maxWidth = '100%';
+      b2.textContent = m.text;
+      var t2 = document.createElement('div');
+      t2.className = 'meta-time';
+      t2.textContent = m.time || '';
+      w2.appendChild(b2);
+      w2.appendChild(t2);
+      row.appendChild(av2);
+      row.appendChild(w2);
+    }
+    if (partialUserEl && partialUserEl.parentNode === chatInner) {
+      chatInner.insertBefore(row, partialUserEl);
+    } else if (partialBotEl && partialBotEl.parentNode === chatInner) {
+      chatInner.insertBefore(row, partialBotEl);
+    } else {
+      chatInner.appendChild(row);
+    }
+    chatScroll.scrollTop = chatScroll.scrollHeight;
+  }
+
+  function renderHistory(items) {
+    historyList.innerHTML = '';
+    if (!items || !items.length) {
+      var e = document.createElement('div');
+      e.className = 'hist-empty';
+      e.textContent = 'Nenhum comando ainda.';
+      historyList.appendChild(e);
+      return;
+    }
+    for (var i = 0; i < items.length; i++) {
+      var el = document.createElement('div');
+      el.className = 'hist-item';
+      el.title = items[i].title;
+      el.textContent = items[i].title;
+      historyList.appendChild(el);
+    }
+  }
+
+  function renderConfirm(conf) {
+    if (!conf) {
+      activeConfirmId = null;
+      confirmCard.classList.remove('visible');
+      return;
+    }
+    activeConfirmId = conf.id;
+    confirmMeta.innerHTML = '';
+    var lines = [
+      ['Categoria: ', conf.category || 'Ação sensível'],
+      ['Motivo: ', conf.reason || ''],
+      ['Alvo: ', conf.targetLabel || '']
+    ];
+    if (conf.proposedText) {
+      lines.push(['Texto proposto: ', conf.proposedText]);
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var div = document.createElement('div');
+      var st = document.createElement('strong');
+      st.textContent = lines[i][0];
+      div.appendChild(st);
+      div.appendChild(document.createTextNode(lines[i][1]));
+      confirmMeta.appendChild(div);
+    }
+    confirmCard.classList.add('visible');
+  }
+
+  function answerConfirm(approved) {
+    if (!activeConfirmId) return;
+    var cid = activeConfirmId;
+    activeConfirmId = null;
+    confirmCard.classList.remove('visible');
+    fetch('/api/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: cid, approved: approved })
+    }).then(poll);
+  }
+
+  confirmApproveBtn.onclick = function() { answerConfirm(true); };
+  confirmCancelBtn.onclick = function() { answerConfirm(false); };
+
+  function sendCommand() {
+    var text = (cmdInput.value || '').trim();
+    if (!text) return;
+    cmdInput.value = '';
+    cmdInput.style.height = 'auto';
+    fetch('/api/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text })
+    }).then(poll);
+  }
+
+  function toggleMic() {
+    fetch('/api/mic/toggle', { method: 'POST' }).then(poll);
+  }
+
+  function hideToTray() {
+    fetch('/api/hide', { method: 'POST' }).catch(function(){});
+    setTimeout(function() { window.close(); }, 120);
+  }
+
+  function switchTab(tab) {
+    var showChat = (tab === 'chat');
+    var showEngines = (tab === 'engines');
+    var showAuto = (tab === 'autonomy');
+    tabChatBtn.classList.toggle('active', showChat);
+    tabChatBtn.setAttribute('aria-selected', showChat ? 'true' : 'false');
+    tabEnginesBtn.classList.toggle('active', showEngines);
+    tabEnginesBtn.setAttribute('aria-selected', showEngines ? 'true' : 'false');
+    if (tabAutonomyBtn) {
+      tabAutonomyBtn.classList.toggle('active', showAuto);
+      tabAutonomyBtn.setAttribute('aria-selected', showAuto ? 'true' : 'false');
+    }
+    chatScroll.style.display = showChat ? 'flex' : 'none';
+    composerWrap.style.display = showChat ? 'block' : 'none';
+    enginesView.classList.toggle('active', showEngines);
+    enginesView.setAttribute('aria-hidden', showEngines ? 'false' : 'true');
+    if (autonomyView) {
+      autonomyView.classList.toggle('active', showAuto);
+      autonomyView.setAttribute('aria-hidden', showAuto ? 'false' : 'true');
+    }
+    if (showChat) {
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+    } else if (showAuto) {
+      loadAutonomy();
+    }
+  }
+
+  function engineDotClass(status) {
+    if (status === 'connected') return 'dot listening';
+    if (status === 'missing_config' || status === 'warning') return 'dot paused';
+    return 'dot idle';
+  }
+
+  function renderEngines(engines, connectedCount, totalCount) {
+    if (tabEnginesCount && totalCount > 0) {
+      tabEnginesCount.textContent = connectedCount + '/' + totalCount;
+    }
+    if (!enginesGrid) return;
+    enginesGrid.innerHTML = '';
+    if (!engines || !engines.length) {
+      var emptyDiv = document.createElement('div');
+      emptyDiv.className = 'engine-detail';
+      emptyDiv.textContent = 'Carregando status dos motores...';
+      enginesGrid.appendChild(emptyDiv);
+      return;
+    }
+    for (var i = 0; i < engines.length; i++) {
+      var eng = engines[i];
+      var st = eng.status || 'disconnected';
+      var card = document.createElement('div');
+      card.className = 'engine-card ' + st;
+      var top = document.createElement('div');
+      top.className = 'engine-top';
+      var nameRow = document.createElement('div');
+      nameRow.className = 'engine-name-row';
+      var d = document.createElement('span');
+      d.className = engineDotClass(st);
+      var nm = document.createElement('span');
+      nm.textContent = eng.name || eng.id || 'Motor';
+      nameRow.appendChild(d);
+      nameRow.appendChild(nm);
+      var badge = document.createElement('span');
+      badge.className = 'engine-state ' + st;
+      badge.textContent = eng.statusLabel || (eng.connected ? 'Conectado' : 'Não conectado');
+      top.appendChild(nameRow);
+      top.appendChild(badge);
+      var det = document.createElement('div');
+      det.className = 'engine-detail';
+      det.textContent = eng.detail || '';
+      card.appendChild(top);
+      card.appendChild(det);
+      enginesGrid.appendChild(card);
+    }
+  }
+
+  function autoTagClass(st) {
+    var s = String(st || '').toLowerCase();
+    if (s === 'aprovado' || s === 'verified' || s === 'ok' || s === 'available') return 'ok';
+    if (s === 'parcialmente funcional' || s === 'uncertain' || s === 'running' || s === 'prepared' || s === 'testado') return 'warn';
+    if (s === 'failed' || s === 'não implementado' || s === 'error') return 'err';
+    return 'muted';
+  }
+
+  function showAutoMsg(text, isErr) {
+    if (!autoMsgBox) return;
+    autoMsgBox.textContent = text || '';
+    autoMsgBox.className = 'auto-msg' + (text ? ' visible' : '') + (isErr ? ' err' : '');
+  }
+
+  function addKv(parent, k, v) {
+    var row = document.createElement('div');
+    row.className = 'auto-kv';
+    var sk = document.createElement('span'); sk.textContent = k;
+    var sv = document.createElement('span'); sv.textContent = v;
+    row.appendChild(sk); row.appendChild(sv);
+    parent.appendChild(row);
+  }
+
+  function addAutoRow(parent, title, ev, tagText, tagCls, extraEl) {
+    var row = document.createElement('div');
+    row.className = 'auto-row';
+    var main = document.createElement('div');
+    main.className = 'auto-row-main';
+    var t = document.createElement('div'); t.className = 'auto-row-title'; t.textContent = title || '';
+    main.appendChild(t);
+    if (ev) {
+      var e = document.createElement('div'); e.className = 'auto-row-ev'; e.textContent = ev;
+      main.appendChild(e);
+    }
+    row.appendChild(main);
+    if (tagText) {
+      var tg = document.createElement('span'); tg.className = 'auto-tag ' + (tagCls || 'muted'); tg.textContent = tagText;
+      row.appendChild(tg);
+    }
+    if (extraEl) row.appendChild(extraEl);
+    parent.appendChild(row);
+  }
+
+  function renderAutonomy(d) {
+    if (!d) return;
+    if (autoWeeklyChk) autoWeeklyChk.checked = !!d.weeklyMaintEnabled;
+    var unres = d.unresolvedOps || [];
+    var rec = d.recoveredTasks || [];
+    if (tabAutonomyCount) {
+      var bksLen = (d.backups || []).length;
+      tabAutonomyCount.textContent = (unres.length > 0 ? (unres.length + '!') : (bksLen + '/5'));
+    }
+    if (autoAlertBox) {
+      if (unres.length > 0 || rec.length > 0) {
+        autoAlertBox.textContent = 'Atenção no boot: ' + unres.length + ' operação(ões) incerta(s) e ' + rec.length + ' tarefa(s) interrompida(s). Nada foi repetido automaticamente — use Reconciliar.';
+        autoAlertBox.className = 'auto-alert visible';
+      } else {
+        autoAlertBox.className = 'auto-alert';
+      }
+    }
+
+    var envBody = document.getElementById('autoEnvBody');
+    if (envBody) {
+      envBody.innerHTML = '';
+      var aud = d.lastAudit || {};
+      var mem = d.memoryNow || aud.memory || {};
+      var cpu = d.cpuNow || aud.cpu || {};
+      var lim = d.limits || {};
+      addKv(envBody, 'SO / Python', (aud.os || '—') + ' | ' + (aud.python || '—'));
+      addKv(envBody, 'RAM livre', (mem.freeMb != null ? mem.freeMb + ' MB' : '—'));
+      addKv(envBody, 'CPU', (cpu.usagePct != null ? cpu.usagePct + '%' : (cpu.cores ? cpu.cores + ' cores' : '—')));
+      addKv(envBody, 'Disco livre', aud.diskFreeGb != null ? aud.diskFreeGb + ' GB' : '—');
+      addKv(envBody, 'Limites manutenção', 'CPU<=' + (lim.maxCpuPct || 80) + '% | RAM>=' + (lim.minFreeRamMb || 1024) + 'MB');
+    }
+
+    var capsBody = document.getElementById('autoCapsBody');
+    if (capsBody) {
+      capsBody.innerHTML = '';
+      var caps = d.capabilities || [];
+      if (!caps.length) {
+        addAutoRow(capsBody, 'Aguardando auditoria', 'Clique em Auditar ou Ciclo completo.', '—', 'muted');
+      } else {
+        for (var ci = 0; ci < caps.length; ci++) {
+          var cp = caps[ci];
+          var cCls = (cp.status === 'instalada' || cp.status === 'disponível') ? 'ok' : (cp.status === 'com falha' ? 'err' : 'warn');
+          addAutoRow(capsBody, cp.name, cp.detail || '', cp.status, cCls);
+        }
+      }
+    }
+
+    var humBody = document.getElementById('autoHumanBody');
+    if (humBody) {
+      humBody.innerHTML = '';
+      var guides = d.humanGuides || [];
+      if (!guides.length) {
+        addAutoRow(humBody, 'Nenhuma ação manual pendente', 'Tudo que é seguro foi preparado automaticamente.', 'OK', 'ok');
+      } else {
+        for (var hi = 0; hi < guides.length; hi++) {
+          (function(g) {
+            var actBtn = null;
+            if (g.action === 'open_env' || g.action === 'open_folder') {
+              actBtn = document.createElement('button');
+              actBtn.className = 'auto-btn';
+              actBtn.textContent = (g.action === 'open_env') ? 'Abrir .env' : 'Abrir pasta';
+              actBtn.onclick = function() {
+                var ep = (g.action === 'open_env') ? '/api/self-manage/open-env' : '/api/self-manage/open-folder';
+                postAutonomy(ep, {}, 'Abrindo no Windows...');
+              };
+            }
+            var evTxt = g.instruction + (g.command ? (' | Comando: ' + g.command) : '');
+            addAutoRow(humBody, g.title, evTxt, g.required ? 'AÇÃO' : 'OPCIONAL', g.required ? 'warn' : 'muted', actBtn);
+          })(guides[hi]);
+        }
+      }
+    }
+
+    var rtBody = document.getElementById('autoRouterBody');
+    if (rtBody) {
+      rtBody.innerHTML = '';
+      var cands = (d.router && d.router.catalog) || [];
+      for (var i = 0; i < cands.length; i++) {
+        var c = cands[i];
+        var lbl = c.configured ? (c.cooldownRemaining > 0 ? 'COOLDOWN' : 'OK') : 'SEM CHAVE';
+        var cls = c.configured ? (c.cooldownRemaining > 0 ? 'warn' : 'ok') : 'muted';
+        addAutoRow(rtBody, c.id, c.provider + ' | ctx ' + (c.contextK || '?') + 'k', lbl, cls);
+      }
+      var oll = d.lastOllama || {};
+      addAutoRow(rtBody, 'Ollama local', oll.available ? ((oll.models || []).length + ' modelo(s)') : 'Não detectado (opcional)', oll.available ? 'OK' : 'OPCIONAL', oll.available ? 'ok' : 'muted');
+    }
+
+    var stBody = document.getElementById('autoStagesBody');
+    if (stBody) {
+      stBody.innerHTML = '';
+      var sts = (d.lastCycle && d.lastCycle.stages) || [];
+      if (!sts.length) {
+        addAutoRow(stBody, 'Aguardando ciclo', 'Clique em Ciclo completo', '—', 'muted');
+      } else {
+        for (var j = 0; j < sts.length; j++) {
+          var s = sts[j];
+          addAutoRow(stBody, s.stage, s.result, s.state, autoTagClass(s.state));
+        }
+      }
+    }
+
+    var bkBody = document.getElementById('autoBackupsBody');
+    if (bkBody) {
+      bkBody.innerHTML = '';
+      var bks = d.backups || [];
+      if (!bks.length) {
+        addAutoRow(bkBody, 'Nenhum backup ainda', 'Um ponto é criado automaticamente em cada ciclo.', '—', 'muted');
+      } else {
+        for (var k = 0; k < bks.length; k++) {
+          (function(bk) {
+            var btn = document.createElement('button');
+            btn.className = 'auto-btn';
+            btn.textContent = (pendingRestoreId === bk.id) ? 'Confirmar?' : 'Restaurar';
+            btn.onclick = function() {
+              if (pendingRestoreId !== bk.id) {
+                pendingRestoreId = bk.id;
+                renderAutonomy(d);
+                return;
+              }
+              pendingRestoreId = '';
+              postAutonomy('/api/self-manage/restore', { id: bk.id }, 'Restaurando ' + bk.id + '...');
+            };
+            addAutoRow(
+              bkBody,
+              bk.id + ' (' + (bk.reason || 'manual') + ')',
+              (bk.created_at || '') + ' | SHA ' + String(bk.zip_sha256 || '').slice(0, 10) + '…',
+              bk.dry_run_verified ? 'TESTADO' : 'REVISAR',
+              bk.dry_run_verified ? 'ok' : 'warn',
+              btn
+            );
+          })(bks[k]);
+        }
+      }
+    }
+
+    var jBody = document.getElementById('autoJournalBody');
+    if (jBody) {
+      jBody.innerHTML = '';
+      var jlist = d.journal || [];
+      if (!jlist.length) {
+        addAutoRow(jBody, 'Journal vazio', 'Operações aparecem aqui com estado e evidência.', '—', 'muted');
+      } else {
+        for (var m = 0; m < jlist.length; m++) {
+          var op = jlist[m];
+          addAutoRow(jBody, op.action + ' [' + op.side_effect_class + ']', op.evidence || op.result || '', op.state || '—', autoTagClass(op.state || ''));
+        }
+      }
+    }
+
+    var tBody = document.getElementById('autoTestsBody');
+    if (tBody) {
+      tBody.innerHTML = '';
+      var items = (d.lastTests && d.lastTests.items) || [];
+      if (!items.length) {
+        addAutoRow(tBody, 'Sem testes executados ainda', 'Clique em Testes + Segurança ou Ciclo completo.', '—', 'muted');
+      } else {
+        for (var n = 0; n < items.length; n++) {
+          var it = items[n];
+          addAutoRow(tBody, '[' + it.group + '] ' + it.name, (it.evidence || '') + ' (' + it.durationMs + 'ms)', it.status, autoTagClass(it.status));
+        }
+      }
+    }
+
+    var bBody = document.getElementById('autoBenchBody');
+    if (bBody) {
+      bBody.innerHTML = '';
+      var met = (d.lastBenchmark && d.lastBenchmark.metrics) || {};
+      var keys = Object.keys(met);
+      if (!keys.length) {
+        bBody.textContent = 'Nenhum benchmark executado nesta sessão.';
+      } else {
+        var tbl = document.createElement('table'); tbl.className = 'auto-table';
+        var thead = document.createElement('thead');
+        var hr = document.createElement('tr');
+        ['Métrica', 'Cold (ms)', 'Warm mediana (ms)'].forEach(function(h) { var th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
+        thead.appendChild(hr); tbl.appendChild(thead);
+        var tb = document.createElement('tbody');
+        keys.forEach(function(key) {
+          var tr = document.createElement('tr');
+          var td1 = document.createElement('td'); td1.textContent = key;
+          var td2 = document.createElement('td'); td2.textContent = met[key].coldMs;
+          var td3 = document.createElement('td'); td3.textContent = met[key].warmMedianMs;
+          tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+          tb.appendChild(tr);
+        });
+        tbl.appendChild(tb); bBody.appendChild(tbl);
+      }
+    }
+
+    var rBody = document.getElementById('autoReportBody');
+    if (rBody) {
+      rBody.innerHTML = '';
+      var rep = d.lastReport || {};
+      if (!rep.generatedAt) {
+        addAutoRow(rBody, 'Relatório pendente', 'Gerado ao concluir o Ciclo completo.', '—', 'muted');
+      } else {
+        addAutoRow(rBody, 'Ponto de restauração', rep.restorePoint || '—', 'OK', 'ok');
+        addAutoRow(rBody, 'Modelos disponíveis', (rep.availableModels || []).join(', ') || 'nenhum', '', 'muted');
+        addAutoRow(rBody, 'Testes aprovados', String((rep.testsPassed || []).length), 'OK', 'ok');
+        if ((rep.testsFailedOrPartial || []).length) {
+          addAutoRow(rBody, 'Parciais / falhas', rep.testsFailedOrPartial.join(' | '), 'PARCIAL', 'warn');
+        }
+        if ((rep.externalLimitations || []).length) {
+          addAutoRow(rBody, 'Limitações externas', rep.externalLimitations.join(' | '), 'INFO', 'muted');
+        }
+      }
+    }
+  }
+
+  function loadAutonomy() {
+    fetch('/api/self-manage/status', { cache: 'no-store' })
+      .then(function(r) { return r.json(); })
+      .then(renderAutonomy)
+      .catch(function() { showAutoMsg('Não foi possível consultar /api/self-manage/status.', true); });
+  }
+
+  function postAutonomy(url, payload, waitMsg) {
+    if (autoBusy) return;
+    autoBusy = true;
+    showAutoMsg(waitMsg || 'Executando...', false);
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    })
+      .then(function(r) { return r.json(); })
+      .then(function(res) {
+        autoBusy = false;
+        if (res && res.ok === false) {
+          showAutoMsg(res.error || 'Ação não concluída.', true);
+        } else {
+          showAutoMsg((res && res.message) || 'Operação concluída com sucesso.', false);
+        }
+        loadAutonomy();
+      })
+      .catch(function() {
+        autoBusy = false;
+        showAutoMsg('Erro de comunicação com o servidor local.', true);
+      });
+  }
+
+  tabChatBtn.onclick = function() { switchTab('chat'); };
+  tabEnginesBtn.onclick = function() { switchTab('engines'); poll(); };
+  if (tabAutonomyBtn) tabAutonomyBtn.onclick = function() { switchTab('autonomy'); };
+  if (refreshEnginesBtn) {
+    refreshEnginesBtn.onclick = function() { poll(); };
+  }
+  var bRun = document.getElementById('autoRunBtn'); if (bRun) bRun.onclick = function() { postAutonomy('/api/self-manage/run', {}, 'Executando ciclo autônomo completo (9 etapas)...'); };
+  var bAud = document.getElementById('autoAuditBtn'); if (bAud) bAud.onclick = function() { postAutonomy('/api/self-manage/audit', {}, 'Auditando hardware, dependências e Ollama...'); };
+  var bBk = document.getElementById('autoBackupBtn'); if (bBk) bBk.onclick = function() { postAutonomy('/api/self-manage/backup', {}, 'Criando backup com SHA-256 e ensaio isolado...'); };
+  var bTs = document.getElementById('autoTestBtn'); if (bTs) bTs.onclick = function() { postAutonomy('/api/self-manage/test', {}, 'Executando testes de integração, falha, recuperação e segurança...'); };
+  var bBn = document.getElementById('autoBenchBtn'); if (bBn) bBn.onclick = function() { postAutonomy('/api/self-manage/benchmark', {}, 'Executando benchmark reproduzível (cold vs warm)...'); };
+  var bRc = document.getElementById('autoReconcileBtn'); if (bRc) bRc.onclick = function() { postAutonomy('/api/self-manage/reconcile', {}, 'Reconciliando operações incertas contra o sistema real...'); };
+  if (autoWeeklyChk) autoWeeklyChk.onchange = function() { postAutonomy('/api/self-manage/weekly', { enabled: !!autoWeeklyChk.checked }, 'Atualizando agendamento semanal...'); };
+
+  sendBtn.onclick = sendCommand;
+  micBtn.onclick = toggleMic;
+  sbMicBtn.onclick = toggleMic;
+  document.getElementById('hideTrayBtn').onclick = hideToTray;
+  document.getElementById('topHideBtn').onclick = hideToTray;
+  var topStopBtn = document.getElementById('topStopBtn');
+  if (topStopBtn) {
+    topStopBtn.onclick = function() {
+      fetch('/api/emergency-stop', { method: 'POST' }).then(poll);
+    };
+  }
+  window.addEventListener('beforeunload', function() {
+    try {
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/api/hide', '');
+      }
+    } catch (e) {}
+  });
+
+  cmdInput.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendCommand();
+    }
+  });
+  cmdInput.addEventListener('input', function() {
+    cmdInput.style.height = 'auto';
+    cmdInput.style.height = Math.min(130, cmdInput.scrollHeight) + 'px';
+  });
+
+  function poll() {
+    fetch('/api/state?since=' + lastId, { cache: 'no-store' })
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        statusText.textContent = data.status || 'Online';
+        statusDetail.textContent = data.statusDetail || '';
+        sbDot.className = dotClass(data.status);
+        cardDot.className = dotClass(data.status);
+
+        var apiCode = data.apiStatus || 'connecting';
+        var apiLbl = apiShortLabel(apiCode);
+        topApiDot.className = dotClass(apiCode);
+        topApiText.textContent = apiLbl;
+        apiCardDot.className = dotClass(apiCode);
+        apiCardTitle.textContent = apiLbl;
+        apiCardDetail.textContent = data.apiDetail || '';
+
+        var isDesktop = (data.environment || 'desktop') === 'desktop';
+        topEnvDot.className = isDesktop ? 'dot live' : 'dot speaking';
+        topEnvText.textContent = isDesktop ? 'Modo: Desktop' : 'Modo: Navegador';
+        envCardDot.className = isDesktop ? 'dot live' : 'dot speaking';
+        envCardTitle.textContent = isDesktop ? 'Modo: Desktop Windows' : 'Modo: Navegador Chrome';
+        if (isDesktop) {
+          envCardDetail.textContent = data.activeWindow ? ('Janela: ' + data.activeWindow) : 'Opera qualquer app e arquivos do Windows.';
+        } else {
+          envCardDetail.textContent = 'Automação restrita ao Google Chrome.';
+        }
+
+        if (data.browserConnected) {
+          topBrowserDot.className = 'dot live';
+          topBrowserText.textContent = 'Navegador: Conectado';
+          browserCardDot.className = 'dot live';
+          browserCardTitle.textContent = 'Navegador: Conectado';
+          browserCardDetail.textContent = data.browserUrl || 'Sessão ativa no Chrome';
+        } else {
+          topBrowserDot.className = 'dot idle';
+          topBrowserText.textContent = 'Navegador: Desconectado';
+          browserCardDot.className = 'dot idle';
+          browserCardTitle.textContent = 'Navegador: Em espera';
+          browserCardDetail.textContent = 'O Chrome só abre quando você pedir.';
+        }
+
+        if (data.micEnabled) {
+          micBtn.className = 'action-btn mic-btn active';
+          sbMicBtn.textContent = 'Pausar voz';
+        } else {
+          micBtn.className = 'action-btn mic-btn paused';
+          sbMicBtn.textContent = 'Retomar voz';
+        }
+
+        if (data.cooldownSeconds && data.cooldownSeconds > 0) {
+          cooldownText.textContent = 'Limite de cota da API atingido, tentando novamente em ' + data.cooldownSeconds + 's.';
+          cooldownBar.classList.add('visible');
+        } else {
+          cooldownBar.classList.remove('visible');
+        }
+
+        if (data.messages && data.messages.length) {
+          for (var i = 0; i < data.messages.length; i++) {
+            appendMessage(data.messages[i]);
+            if (data.messages[i].id > lastId) lastId = data.messages[i].id;
+          }
+        }
+        updatePartials(data.liveUserPartial || '', data.liveBotPartial || '');
+        renderConfirm(data.pendingConfirmation || null);
+        renderHistory(data.history || []);
+        renderEngines(data.engines || [], data.enginesConnectedCount || 0, data.enginesTotalCount || 0);
+      })
+      .catch(function() {});
+  }
+
+  poll();
+  setInterval(poll, 350);
+})();
+</script>
+</body>
+</html>
