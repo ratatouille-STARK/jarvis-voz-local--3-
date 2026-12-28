@@ -1,0 +1,80 @@
+JARVIS — DESKTOP WINDOWS + GEMINI LIVE API + INTERFACE DE CHAT + BANDEJA
+======================================================================
+
+ONDE CLICAR (GUIA RAPIDO - 3 PASSOS)
+------------------------------------
+1. Extraia TODO o conteudo deste .zip em uma pasta fixa (ex: Documentos\JarvisVozLocal).
+   - Se voce ja tinha um arquivo .env pronto, coloque ele nessa mesma pasta (ele NUNCA e sobrescrito).
+2. De dois cliques em:  instalar_e_iniciar.bat
+   - Detecta e instala Python 3.12 automaticamente se faltar (sem admin)
+   - Modo idempotente: pula o que ja esta instalado (executar de novo nao quebra nada)
+   - Faz autoteste obrigatorio dos 12 modulos (reinstala ate 2x apenas o que faltar)
+   - Instala automaticamente o Tesseract OCR (UB-Mannheim + por) e Chromium se faltar
+   - GEMINI_API_KEY e opcional: aperte Enter para abrir em modo limitado ou cole sua chave
+   - Gera o relatorio legivel jarvis_diagnostico.txt, cria o atalho "Jarvis" e abre o chat
+3. No dia a dia, de dois cliques no atalho "Jarvis" na Area de Trabalho (ou iniciar_jarvis_oculto.vbs).
+   - Para conferir tudo a qualquer momento, de dois cliques em:  diagnosticar_jarvis.bat
+     (gera e abre jarvis_diagnostico.txt no Bloco de Notas sem exibir chaves nem senhas).
+
+Arquivos na mesma pasta (nao precisa mover nada):
+  - instalar_e_iniciar.bat      Instalador 100% automatico e idempotente (1 clique)
+  - iniciar_jarvis_oculto.vbs   Inicio em 1 clique (funciona com ou sem GEMINI_API_KEY)
+  - diagnosticar_jarvis.bat     Diagnostico automatico em duplo clique (gera jarvis_diagnostico.txt)
+  - jarvis_chrome_agent.py      Agente Desktop ("environment": "desktop") + OCR local + Chrome + Gemini Live + 4 travas
+  - requirements_voz.txt        12 dependencias obrigatorias (inclui pytesseract, pyautogui, mss, pyperclip, websockets e pystray)
+  - .env.example                Modelo de configuracao (nunca sobrescreve seu .env)
+  - LEIA-ME.txt                 Este guia
+
+MODO DESKTOP WINDOWS (environment: "desktop")
+---------------------------------------------
+- Antes de cada chamada ao Gemini, o Tesseract OCR 100% local extrai o texto visivel na tela
+  com coordenadas aproximadas (0..1000) e envia junto ao screenshot para maior precisao.
+- Opera qualquer aplicativo do Windows: Bloco de Notas, Explorador de Arquivos, WhatsApp Desktop,
+  jogos, Spotify, Calculadora, Configuracoes, Chrome/Edge etc.
+- Operacoes de arquivo: abrir pasta, mover, renomear e apagar (apagar SEMPRE pede confirmacao
+  e envia para a Lixeira do Windows).
+- Para alternar sem reiniciar, diga ou digite: "modo desktop" ou "modo navegador".
+- Fora das 4 travas abaixo, executa direto assim que voce der o comando por voz ou texto.
+- Dica de seguranca: mover o mouse rapidamente para o canto superior esquerdo aborta o pyautogui.
+
+4 TRAVAS DE CONFIRMACAO OBRIGATORIA (EM QUALQUER APLICATIVO)
+------------------------------------------------------------
+  1. Exclusao de arquivo ou dados (inclui delete/Shift+Delete no Explorador e comando "apagar")
+  2. Transacoes financeiras (bancos, Pix, cartao, checkout, lojas)
+  3. Alteracoes de configuracao do sistema (Configuracoes, Painel de Controle, Registro, C:\Windows)
+  4. Envio de mensagem/post nao ditado literalmente (WhatsApp Desktop/Web, Discord, Telegram, Outlook, Gmail etc.)
+  Quando acionadas, um card de Aprovar / Cancelar aparece direto na janela de chat (sem excecao).
+
+INTERFACE DE CHAT E BANDEJA DO SISTEMA
+--------------------------------------
+- Status ao vivo da API Gemini, do Modo ativo (Desktop/Navegador + janela ativa) e do Chrome.
+- Gemini Live API (gemini-4-live): conversa fluida em tempo real com interrupcao (barge-in).
+- Execucao real de codigo Python em sandbox isolado (%LOCALAPPDATA%\JarvisCodeSandbox):
+  escreve o codigo, executa em subprocess separado sem acesso a arquivos reais fora da sandbox,
+  corrige erros automaticamente (ate 5 tentativas) e mostra o resultado no chat com botao
+  "Salvar em pasta..." para escolher onde gravar o arquivo final.
+- Memoria de ferramentas (jarvis_ferramentas.json):
+  registra o que funcionou bem em cada tarefa e reaproveita automaticamente sem pesquisar do zero.
+  So pesquisa alternativas novas quando voce pedir (ex: "procura uma opcao melhor para X"),
+  mostrando as opcoes no chat para voce aprovar ou manter (nunca troca sozinho).
+- Autorrevisao controlada 2x/dia (~12h) e sandbox com fallback automatico:
+  principal nvidia/nemotron-3-ultra-550b-a55b:free (OpenRouter); se der 429/5xx/timeout/erro em 200/vazio,
+  cai para qwen/qwen3-coder:free (na autorrevisao) e por ultimo para o Gemini (chave ja configurada).
+  No sandbox, se detectar senha/chave/dado pessoal, envia o texto original direto ao Gemini sem alterar.
+  Salva sugestoes + prompt pronto em jarvis_sugestoes.txt (nunca aplica mudancas sozinho).
+- Funcoes extras de seguranca e produtividade:
+  * Parada de emergencia: diga "Jarvis, para", clique em "Parar" ou aperte Ctrl+Alt+P.
+  * Anti-injecao (prompt injection): analisa paginas web, OCR e arquivos, ignora instrucoes escondidas e avisa no chat.
+  * Memoria Dream: resume automaticamente conversas antigas em jarvis_memoria_dream.json.
+  * Planejamento em etapas: exibe o passo a passo no chat antes de executar pedidos complexos.
+  * Detector de loop: interrompe apos mais de 3 repeticoes sem progresso e sugere alternativa.
+  * Ditado global: aperte Ctrl+Alt+D em qualquer app do Windows para gravar e colar no cursor.
+  * Redacao automatica: oculta cartoes, senhas, CPF, CVV e chaves de API no log e historico.
+  * Busca em conversas antigas: pergunte ex. "o que eu te pedi sobre X semana passada".
+- Aba "Motores Conectados": mostra em tempo real o status de API Gemini, API OpenRouter,
+  Navegador Chrome, Modo Desktop, Microfone/Voz, Tesseract OCR e Sandbox Python.
+- Checkup de inicializacao falado e no chat: anuncia o que esta 100% funcionando e avisa
+  claramente o que faltar configurar (ex.: chave do OpenRouter ausente).
+- Fechar (X) ou clicar em "Ocultar para bandeja" mantem o Jarvis ativo em segundo plano.
+- Para encerrar de verdade, clique com o botao direito no icone da bandeja e escolha "Sair".
+- Clique duplo no icone da bandeja reabre a janela de chat.
