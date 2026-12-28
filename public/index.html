@@ -433,6 +433,7 @@
     </div>
 
     <div class="sb-footer">
+      <a class="sb-btn" id="sbDownloadBtn" href="/api/download/jarvis.zip" download="jarvis-voz-local.zip" style="text-decoration:none; border-color:rgba(16,163,127,0.45); color:#86efac;">Baixar Jarvis (ZIP)</a>
       <button class="sb-btn" id="sbMicBtn">Pausar voz</button>
       <button class="sb-btn" id="hideTrayBtn">Ocultar para bandeja</button>
       <div class="tray-note">Fechar (X) mantém o Jarvis ativo na bandeja. Para encerrar, clique com o botão direito no ícone → Sair.</div>
@@ -451,6 +452,10 @@
           <button class="tb-tab" id="tabEnginesBtn" role="tab" aria-selected="false">
             <span>Motores Conectados</span>
             <span class="tb-tab-count" id="tabEnginesCount"></span>
+          </button>
+          <button class="tb-tab" id="tabBrainsBtn" role="tab" aria-selected="false">
+            <span>Cérebros</span>
+            <span class="tb-tab-count" id="tabBrainsCount"></span>
           </button>
           <button class="tb-tab" id="tabAutonomyBtn" role="tab" aria-selected="false">
             <span>Autonomia</span>
@@ -512,6 +517,50 @@
         <div class="engines-grid" id="enginesGrid"></div>
         <div class="engines-foot">
           <strong>Onde configurar chaves opcionais:</strong> abra o arquivo <code style="color:#ececec">.env</code> na pasta do Jarvis para preencher <code style="color:#ececec">GEMINI_API_KEY</code> ou <code style="color:#ececec">OPENROUTER_API_KEY</code> (autorrevisão gratuita 2x/dia). Fechar esta janela mantém o Jarvis rodando na bandeja do Windows — para encerrar, clique com o botão direito no ícone da bandeja e escolha <strong>Sair</strong>.
+        </div>
+      </div>
+    </section>
+
+    <section class="engines-view" id="brainsView" aria-hidden="true">
+      <div class="engines-inner">
+        <div class="engines-head">
+          <div>
+            <h2>Cérebros (Texto + Visão Automática)</h2>
+            <p>Failover automático entre Gemini, OpenRouter e Ollama local. Assim você vê de imediato qual chave está ativa, ausente ou com erro.</p>
+          </div>
+          <div class="auto-actions">
+            <a class="auto-btn primary" href="/api/download/jarvis.zip" download="jarvis-voz-local.zip" style="text-decoration:none;">Baixar Jarvis (ZIP)</a>
+            <button class="auto-btn" id="brainsOpenEnvBtn">Abrir .env</button>
+            <a class="auto-btn" href="/api/download/env-example" download=".env.example" style="text-decoration:none;">Baixar modelo .env</a>
+            <button class="auto-btn" id="testBrainsBtn">Testar cérebros agora</button>
+          </div>
+        </div>
+        <div class="auto-msg" id="brainsMsgBox"></div>
+        <div class="engines-foot">
+          <strong>Configuração única e segura:</strong> extraia o <code style="color:#ececec">jarvis-voz-local.zip</code>, dê dois cliques em <code style="color:#ececec">instalar_e_iniciar.bat</code> para instalar tudo e criar o atalho na Área de Trabalho, e use <code style="color:#ececec">configurar_chaves_env.bat</code> (ou o botão <strong>Abrir .env</strong>) para colar suas chaves no Bloco de Notas. Na versão web em nuvem, configure <code style="color:#ececec">GEMINI_API_KEY</code> e/ou <code style="color:#ececec">OPENROUTER_API_KEY</code> nas variáveis de ambiente (Secrets) do projeto. Por segurança, chaves de API nunca são digitadas nem exibidas na tela.
+        </div>
+        <div class="auto-card">
+          <h3>Provedores principais</h3>
+          <div class="engines-grid" id="brainsProvidersGrid"></div>
+        </div>
+        <div class="auto-grid">
+          <div class="auto-card">
+            <h3>Cérebros de Texto (fallback automático)</h3>
+            <div class="auto-list" id="brainsTextList"></div>
+          </div>
+          <div class="auto-card">
+            <h3>Cérebros de Visão (fallback automático)</h3>
+            <div class="auto-list" id="brainsVisionList"></div>
+          </div>
+        </div>
+        <div class="auto-card">
+          <h3>Testar visão com uma imagem</h3>
+          <div class="auto-sub">Envie uma captura de tela ou imagem para testar o failover automático de visão (Gemini Vision → OpenRouter Vision → Ollama Vision).</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:6px;">
+            <input type="file" id="visionFileInput" accept="image/*" style="font-size:12px; color:#d4d4d4;" />
+            <button class="auto-btn" id="testVisionBtn">Analisar imagem</button>
+          </div>
+          <div class="auto-sub" id="visionResultBox" style="margin-top:8px; white-space:pre-wrap; color:#e5e7eb;"></div>
         </div>
       </div>
     </section>
@@ -648,6 +697,17 @@
   var enginesGrid = document.getElementById('enginesGrid');
   var tabAutonomyBtn = document.getElementById('tabAutonomyBtn');
   var tabAutonomyCount = document.getElementById('tabAutonomyCount');
+  var tabBrainsBtn = document.getElementById('tabBrainsBtn');
+  var tabBrainsCount = document.getElementById('tabBrainsCount');
+  var brainsView = document.getElementById('brainsView');
+  var brainsProvidersGrid = document.getElementById('brainsProvidersGrid');
+  var brainsTextList = document.getElementById('brainsTextList');
+  var brainsVisionList = document.getElementById('brainsVisionList');
+  var brainsMsgBox = document.getElementById('brainsMsgBox');
+  var testBrainsBtn = document.getElementById('testBrainsBtn');
+  var visionFileInput = document.getElementById('visionFileInput');
+  var testVisionBtn = document.getElementById('testVisionBtn');
+  var visionResultBox = document.getElementById('visionResultBox');
   var autonomyView = document.getElementById('autonomyView');
   var autoAlertBox = document.getElementById('autoAlertBox');
   var autoMsgBox = document.getElementById('autoMsgBox');
@@ -1271,11 +1331,16 @@
   function switchTab(tab) {
     var showChat = (tab === 'chat');
     var showEngines = (tab === 'engines');
+    var showBrains = (tab === 'brains');
     var showAuto = (tab === 'autonomy');
     tabChatBtn.classList.toggle('active', showChat);
     tabChatBtn.setAttribute('aria-selected', showChat ? 'true' : 'false');
     tabEnginesBtn.classList.toggle('active', showEngines);
     tabEnginesBtn.setAttribute('aria-selected', showEngines ? 'true' : 'false');
+    if (tabBrainsBtn) {
+      tabBrainsBtn.classList.toggle('active', showBrains);
+      tabBrainsBtn.setAttribute('aria-selected', showBrains ? 'true' : 'false');
+    }
     if (tabAutonomyBtn) {
       tabAutonomyBtn.classList.toggle('active', showAuto);
       tabAutonomyBtn.setAttribute('aria-selected', showAuto ? 'true' : 'false');
@@ -1284,12 +1349,18 @@
     composerWrap.style.display = showChat ? 'block' : 'none';
     enginesView.classList.toggle('active', showEngines);
     enginesView.setAttribute('aria-hidden', showEngines ? 'false' : 'true');
+    if (brainsView) {
+      brainsView.classList.toggle('active', showBrains);
+      brainsView.setAttribute('aria-hidden', showBrains ? 'false' : 'true');
+    }
     if (autonomyView) {
       autonomyView.classList.toggle('active', showAuto);
       autonomyView.setAttribute('aria-hidden', showAuto ? 'false' : 'true');
     }
     if (showChat) {
       chatScroll.scrollTop = chatScroll.scrollHeight;
+    } else if (showBrains) {
+      loadBrains();
     } else if (showAuto) {
       loadAutonomy();
     }
@@ -1602,6 +1673,15 @@
       .catch(function() { showAutoMsg('Não foi possível consultar /api/self-manage/status.', true); });
   }
 
+  function triggerDownload(url, filename) {
+    var a = document.createElement('a');
+    a.href = url;
+    if (filename) a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
   function postAutonomy(url, payload, waitMsg) {
     if (autoBusy) return;
     autoBusy = true;
@@ -1618,6 +1698,9 @@
           showAutoMsg(res.error || 'Ação não concluída.', true);
         } else {
           showAutoMsg((res && res.message) || 'Operação concluída com sucesso.', false);
+          if (res && res.downloadEnvUrl) {
+            triggerDownload(res.downloadEnvUrl, '.env.example');
+          }
         }
         loadAutonomy();
       })
@@ -1627,9 +1710,151 @@
       });
   }
 
+  function showBrainsMsg(text, isErr) {
+    if (!brainsMsgBox) return;
+    brainsMsgBox.textContent = text || '';
+    brainsMsgBox.className = 'auto-msg' + (text ? ' visible' : '') + (isErr ? ' err' : '');
+  }
+
+  function brainTagClass(st) {
+    if (st === 'ok' || st === 'ready') return 'ok';
+    if (st === 'cooldown' || st === 'missing') return 'warn';
+    if (st === 'error') return 'err';
+    return 'muted';
+  }
+
+  function renderBrains(d) {
+    if (!d) return;
+    if (tabBrainsCount) {
+      tabBrainsCount.textContent = (d.activeProvidersCount || 0) + '/' + (d.totalProvidersCount || 0);
+    }
+    if (brainsProvidersGrid) {
+      brainsProvidersGrid.innerHTML = '';
+      var provs = d.providers || [];
+      for (var i = 0; i < provs.length; i++) {
+        var p = provs[i];
+        var card = document.createElement('div');
+        card.className = 'engine-card ' + (p.ready ? 'connected' : (p.envStatus === 'missing' || p.envStatus === 'placeholder' ? 'missing_config' : 'warning'));
+        var top = document.createElement('div');
+        top.className = 'engine-top';
+        var nr = document.createElement('div');
+        nr.className = 'engine-name-row';
+        var dot = document.createElement('span');
+        dot.className = 'dot ' + (p.ready ? 'listening' : 'paused');
+        var nm = document.createElement('span');
+        nm.textContent = p.name;
+        nr.appendChild(dot); nr.appendChild(nm);
+        var badge = document.createElement('span');
+        badge.className = 'engine-state ' + (p.ready ? 'connected' : 'missing_config');
+        badge.textContent = p.stateLabel || '';
+        top.appendChild(nr); top.appendChild(badge);
+        var envLine = document.createElement('div');
+        envLine.className = 'engine-detail';
+        envLine.textContent = 'Variável: ' + p.envVar;
+        var det = document.createElement('div');
+        det.className = 'engine-detail';
+        det.textContent = p.detail || '';
+        card.appendChild(top); card.appendChild(envLine); card.appendChild(det);
+        brainsProvidersGrid.appendChild(card);
+      }
+    }
+    if (brainsTextList) {
+      brainsTextList.innerHTML = '';
+      var tm = d.textModels || [];
+      for (var ti = 0; ti < tm.length; ti++) {
+        addAutoRow(brainsTextList, tm[ti].model, tm[ti].provider + ' • ' + tm[ti].role + ' — ' + tm[ti].detail, tm[ti].label, brainTagClass(tm[ti].state));
+      }
+    }
+    if (brainsVisionList) {
+      brainsVisionList.innerHTML = '';
+      var vm = d.visionModels || [];
+      for (var vi = 0; vi < vm.length; vi++) {
+        addAutoRow(brainsVisionList, vm[vi].model, vm[vi].provider + ' • ' + vm[vi].role + ' — ' + vm[vi].detail, vm[vi].label, brainTagClass(vm[vi].state));
+      }
+    }
+  }
+
+  function loadBrains() {
+    fetch('/api/brains', { cache: 'no-store' })
+      .then(function(r) { return r.json(); })
+      .then(renderBrains)
+      .catch(function() { showBrainsMsg('Não foi possível consultar /api/brains.', true); });
+  }
+
   tabChatBtn.onclick = function() { switchTab('chat'); };
   tabEnginesBtn.onclick = function() { switchTab('engines'); poll(); };
+  if (tabBrainsBtn) tabBrainsBtn.onclick = function() { switchTab('brains'); };
   if (tabAutonomyBtn) tabAutonomyBtn.onclick = function() { switchTab('autonomy'); };
+  var brainsOpenEnvBtn = document.getElementById('brainsOpenEnvBtn');
+  if (brainsOpenEnvBtn) {
+    brainsOpenEnvBtn.onclick = function() {
+      showBrainsMsg('Abrindo arquivo .env...', false);
+      fetch('/api/self-manage/open-env', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+          showBrainsMsg((res && (res.message || res.error)) || 'Pronto.', res && res.ok === false);
+          if (res && res.downloadEnvUrl) {
+            triggerDownload(res.downloadEnvUrl, '.env.example');
+          }
+        })
+        .catch(function() {
+          showBrainsMsg('Falha ao abrir .env.', true);
+        });
+    };
+  }
+  if (testBrainsBtn) {
+    testBrainsBtn.onclick = function() {
+      testBrainsBtn.disabled = true;
+      showBrainsMsg('Testando provedores de texto e visão...', false);
+      fetch('/api/brains/test', { method: 'POST' })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+          testBrainsBtn.disabled = false;
+          if (res && res.snapshot) renderBrains(res.snapshot);
+          var okAny = (res && res.checks || []).some(function(c) { return c.ok; });
+          showBrainsMsg(okAny ? 'Teste concluído — pelo menos um cérebro está ativo.' : 'Teste concluído — nenhuma chave externa válida respondeu. Veja o detalhe nos cards abaixo.', !okAny);
+          poll();
+        })
+        .catch(function() {
+          testBrainsBtn.disabled = false;
+          showBrainsMsg('Falha ao testar cérebros.', true);
+        });
+    };
+  }
+  if (testVisionBtn && visionFileInput) {
+    testVisionBtn.onclick = function() {
+      var file = visionFileInput.files && visionFileInput.files[0];
+      if (!file) {
+        if (visionResultBox) visionResultBox.textContent = 'Selecione uma imagem primeiro.';
+        return;
+      }
+      testVisionBtn.disabled = true;
+      if (visionResultBox) visionResultBox.textContent = 'Analisando imagem com failover automático de visão...';
+      var reader = new FileReader();
+      reader.onload = function() {
+        fetch('/api/vision/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: reader.result, mimeType: file.type || 'image/png' })
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+          testVisionBtn.disabled = false;
+          if (res && res.ok) {
+            visionResultBox.textContent = 'Sucesso (' + res.provider + ' / ' + res.model + '):\n' + res.text;
+          } else {
+            visionResultBox.textContent = 'Falha em todos os cérebros de visão:\n' + ((res && res.errorSummary) || 'Sem detalhes');
+          }
+          loadBrains();
+        })
+        .catch(function() {
+          testVisionBtn.disabled = false;
+          if (visionResultBox) visionResultBox.textContent = 'Erro ao enviar imagem para análise.';
+        });
+      };
+      reader.readAsDataURL(file);
+    };
+  }
   if (refreshEnginesBtn) {
     refreshEnginesBtn.onclick = function() { poll(); };
   }
@@ -1743,6 +1968,7 @@
   }
 
   poll();
+  loadBrains();
   setInterval(poll, 350);
 })();
 </script>
